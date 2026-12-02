@@ -7,7 +7,7 @@ const ALLOWED_MODEL = /^gemini-[\w.-]*(live|native-audio)[\w.-]*$/;
 // Web-standard handler (Vercel Node runtime: named HTTP-method export).
 export async function POST(req: Request): Promise<Response> {
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY || process.env.Gemini_appkey;
   if (!apiKey) return json({ error: 'GEMINI_API_KEY is not configured on the server' }, 500);
 
   let body: { model?: string; passcode?: string } = {};
