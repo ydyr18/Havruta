@@ -3,6 +3,7 @@ import promptTemplate from '../prompt.md?raw';
 import { CONFIG } from './config';
 import { fetchTodayDafRef, fetchDaf, dafToPromptText, type Daf } from './sefaria';
 import { LiveHavruta } from './live';
+import { loadProfile, profileToPrompt, addNote, setReadingLength, addLesson, resetProfile } from './memory';
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
@@ -59,9 +60,30 @@ function loadDaf() {
 }
 loadDaf();
 
+// ---------- memory panel ----------
+const memEl = $('#memory');
+function renderMemory() {
+  const p = loadProfile();
+  const len = { short: 'קצר', medium: 'בינוני', long: 'ארוך' }[p.readingLength];
+  const items = [`אורך קריאה: ${len}`, `שיעורים: ${p.lessons.length}`, ...p.notes];
+  memEl.querySelector('ul')!.innerHTML = '';
+  for (const t of items) {
+    const li = document.createElement('li');
+    li.textContent = t;
+    memEl.querySelector('ul')!.appendChild(li);
+  }
+}
+renderMemory();
+$('#mem-reset').addEventListener('click', () => {
+  if (confirm(`למחוק את כל מה ש${CONFIG.partnerName} זוכר עליך?`)) {
+    resetProfile();
+    renderMemory();
+  }
+});
+
 // ---------- prompt ----------
 const PACE: Record<number, string> = {
-  20: 'יש לנו 20 דקות. בחר סוגיה אחת מרכזית ולמד אותה לעומק, לאט ועם הרבה "מה אתה אומר?". אם יש המשך מפעם קודמת, התחל משם. רש"י רק כשהוא באמת נחוץ להבנה.',
+  20: 'יש לנו 20 דקות. בחר סוגיה אחת מרכזית ולמד אותה לעומק, עם "מה אתה אומר?" בקושיות (אלא אם החבר מבקש קצב מהיר). אם יש המשך מפעם קודמת, התחל משם. רש"י רק כשהוא באמת נחוץ להבנה.',
   40: 'יש לנו 40 דקות. כוון לעמוד אחד בערך, או שתי סוגיות, עם רש"י בנקודות החשובות. אם יש המשך מפעם קודמת, התחל משם.',
   60: 'יש לנו שעה. כוון לדף כולו, שני העמודים, כולל רש"י בנקודות המרכזיות. שמור על קצב: בערך חצי שעה לכל עמוד. אם יש המשך מפעם קודמת, התחל משם.',
 };
@@ -79,6 +101,7 @@ function buildPrompt(daf: Daf, minutes: number): string {
     .replaceAll('{{DAF}}', daf.heRef)
     .replaceAll('{{PACE}}', PACE[minutes] ?? PACE[40])
     .replaceAll('{{RESUME}}', resume)
+    .replaceAll('{{PROFILE}}', profileToPrompt(loadProfile()))
     .replaceAll('{{TEXT}}', dafToPromptText(daf))
     .trim();
 }
@@ -111,6 +134,8 @@ let endTimer: number | undefined;
 let startedAt = 0;
 let stopping = false;
 let lastSpeaker: 'user' | 'model' | null = null;
+let summarySaved = false;
+let lessonInfo: { daf: string; minutes: number } | null = null;
 
 function fmt(sec: number) {
   const m = Math.floor(sec / 60);
@@ -147,6 +172,8 @@ async function startLesson(minutes: number) {
     return;
   }
 
+  summarySaved = false;
+  lessonInfo = { daf: daf.heRef, minutes };
   live = new LiveHavruta(buildPrompt(daf, minutes), {
     onStatus: (s, d) => {
       statusEl.textContent = STATUS_HE[s] + (d && s === 'error' ? `: ${d}` : '');
@@ -156,6 +183,14 @@ async function startLesson(minutes: number) {
       saveProgress({ ref: daf.ref, heRef: daf.heRef, segment, date: new Date().toISOString() });
     },
     onEndRequested: () => void finishAfterSpeech(),
+    onMemory: (name, args) => {
+      if (name === 'remember_about_learner') addNote(String(args.note ?? ''));
+      else if (name === 'set_reading_length') setReadingLength(String(args.level ?? ''));
+      else if (name === 'save_lesson_summary') {
+        summarySaved = true;
+        addLesson({ date: new Date().toISOString(), daf: daf.heRef, minutes, summary: String(args.summary ?? '') });
+      }
+    },
     onTranscript: (who, text) => {
       if (who !== lastSpeaker) logEl.textContent += (logEl.textContent ? '\n' : '') + (who === 'user' ? 'אתה: ' : `${CONFIG.partnerName}: `);
       lastSpeaker = who;
@@ -196,7 +231,7 @@ async function startLesson(minutes: number) {
       live?.sendNote(`עדכון זמן: נשארו ${CONFIG.warnMinutesBeforeEnd} דקות. התרע לחבר והתחל לכוון לסיכום.`);
     } else if (!ended && el >= total) {
       ended = true;
-      live?.sendNote('עדכון זמן: הזמן נגמר. סכם בקצרה מה למדנו ואיפה עצרנו, תיפרד, וקרא ל-end_session.');
+      live?.sendNote('עדכון זמן: הזמן נגמר. סכם בקצרה מה למדנו ואיפה עצרנו, תיפרד, קרא ל-save_lesson_summary ואז ל-end_session.');
     } else if (elMin > 0 && elMin % 10 === 0 && elMin !== lastUpdateMin && el < warnAt) {
       lastUpdateMin = elMin;
       live?.sendNote(`עדכון זמן: עברו ${elMin} דקות מתוך ${minutes}, נשארו ${minutes - elMin}.`);
@@ -211,6 +246,16 @@ async function finishAfterSpeech() {
 }
 
 function endLesson() {
+  if (live && !summarySaved && lessonInfo && Date.now() - startedAt > 2 * 60 * 1000) {
+    const p = loadProgress();
+    addLesson({
+      date: new Date().toISOString(),
+      daf: lessonInfo.daf,
+      minutes: lessonInfo.minutes,
+      summary: p && p.heRef === lessonInfo.daf ? `עצרנו בקטע ${p.segment}` : 'אין סיכום',
+    });
+  }
+  lessonInfo = null;
   clearInterval(tick);
   clearTimeout(endTimer);
   live?.stop();
@@ -231,6 +276,7 @@ bigBtn.addEventListener('click', () => {
     delete bigBtn.dataset.mode;
     lessonEl.hidden = true;
     homeEl.hidden = false;
+    renderMemory();
     const p = loadProgress();
     if (p && todayRef && p.ref === todayRef.ref) resumeEl.textContent = `בפעם הקודמת עצרנו בקטע ${p.segment}`;
     return;
@@ -240,7 +286,7 @@ bigBtn.addEventListener('click', () => {
     // First tap: ask the havruta to wrap up; it calls end_session. Fallback after 20s.
     stopping = true;
     bigBtn.textContent = 'עצור מיד';
-    live.sendNote('החבר לחץ על סיום. סכם במשפט אחד איפה עצרנו, תיפרד, וקרא ל-end_session.');
+    live.sendNote('החבר לחץ על סיום. סכם במשפט אחד איפה עצרנו, תיפרד, קרא ל-save_lesson_summary ואז ל-end_session.');
     endTimer = window.setTimeout(endLesson, 20000);
   } else {
     endLesson();

@@ -15,6 +15,8 @@ export interface LiveEvents {
   onStatus(status: 'connecting' | 'live' | 'reconnecting' | 'ended' | 'error', detail?: string): void;
   onProgress(segmentId: string): void;
   onEndRequested(): void;
+  /** Memory tools: remember_about_learner, set_reading_length, save_lesson_summary. */
+  onMemory(name: string, args: Record<string, unknown>): void;
   onTranscript?(who: 'user' | 'model', text: string): void;
 }
 
@@ -57,6 +59,39 @@ const TOOLS: LiveConnectConfig['tools'] = [
           type: Type.OBJECT,
           properties: { segment: { type: Type.STRING, description: 'Segment id, e.g. "15a:3"' } },
           required: ['segment'],
+        },
+      },
+      {
+        name: 'remember_about_learner',
+        description:
+          'Silently save one short fact about the learner for future lessons: preferences, level, style, ' +
+          'what he liked or disliked, personal details he shared. One fact per call, in Hebrew.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: { note: { type: Type.STRING, description: 'A short fact in Hebrew' } },
+          required: ['note'],
+        },
+      },
+      {
+        name: 'set_reading_length',
+        description:
+          'Silently save how long a passage the learner wants read at a time. Call when he asks for longer/shorter, ' +
+          'or when you see he handles longer passages well.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: {
+            level: { type: Type.STRING, enum: ['short', 'medium', 'long'], description: 'short | medium | long' },
+          },
+          required: ['level'],
+        },
+      },
+      {
+        name: 'save_lesson_summary',
+        description: 'Before ending, silently save a 1-2 sentence Hebrew summary of what was learned today and where we stopped.',
+        parameters: {
+          type: Type.OBJECT,
+          properties: { summary: { type: Type.STRING } },
+          required: ['summary'],
         },
       },
       {
@@ -163,6 +198,8 @@ export class LiveHavruta {
           if (seg) this.ev.onProgress(seg);
         } else if (fc.name === 'end_session') {
           this.ev.onEndRequested();
+        } else {
+          this.ev.onMemory(fc.name ?? '', (fc.args ?? {}) as Record<string, unknown>);
         }
         return { id: fc.id, name: fc.name, response: { result: 'ok' } };
       });
