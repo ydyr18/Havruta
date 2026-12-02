@@ -9,8 +9,8 @@ export const DEFAULT_MODEL = 'gemini-3.8-live';
 export const CONFIG = {
   /** Live API model name. */
   model: resolveModel(),
-  /** Prebuilt voice. Options include Puck, Charon, Kore, Fenrir, Aoede, Orus, Zephyr... Override with ?voice=Name */
-  voice: resolveParam('voice', 'Puck'),
+  /** Prebuilt voice. Male: Charon, Orus, Fenrir, Puck, Iapetus, Algenib. Female: Kore, Aoede, Zephyr, Leda. Override with ?voice=Name */
+  voice: resolveParam('voice', 'Charon'),
   /** Name of the havruta partner (also used in prompt.md as {{NAME}}). */
   partnerName: 'נתן',
   /** Minutes before the end at which the agent is told to warn. */
