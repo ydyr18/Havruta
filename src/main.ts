@@ -96,6 +96,14 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && live) void acquireWakeLock();
 });
 
+// ---------- don't lose the lesson to the back button / accidental close ----------
+window.addEventListener('popstate', () => {
+  if (live) history.pushState({ lesson: true }, ''); // swallow "back" during a lesson
+});
+window.addEventListener('beforeunload', (e) => {
+  if (live) e.preventDefault();
+});
+
 // ---------- lesson ----------
 let live: LiveHavruta | null = null;
 let tick: number | undefined;
@@ -128,6 +136,7 @@ async function startLesson(minutes: number) {
   stopping = false;
   lastSpeaker = null;
   void acquireWakeLock();
+  history.pushState({ lesson: true }, '');
 
   let daf: Daf;
   try {
@@ -156,8 +165,13 @@ async function startLesson(minutes: number) {
     },
   });
 
+  const p = loadProgress();
+  const resumeHint = p && p.ref === daf.ref ? ` הזכר שבפעם הקודמת עצרנו בקטע ${p.segment} והצע להמשיך משם.` : '';
+  const opening =
+    `השיעור מתחיל עכשיו. פתח בדיוק במשפט: "שלום, יש לנו ${minutes} דקות על ${daf.heRef}", ` +
+    `ואז הצע במשפט או שניים תוכנית קצרה לפי הטקסט שקיבלת.${resumeHint} אל תשאל על מה לדבר: אנחנו לומדים את הדף הזה.`;
   try {
-    await live.start();
+    await live.start(opening);
   } catch (e) {
     statusEl.textContent = `שגיאה: ${(e as Error).message}`;
     live?.stop();

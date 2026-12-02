@@ -90,13 +90,13 @@ export class LiveHavruta {
     });
   }
 
-  async start() {
+  async start(openingNote: string) {
     await this.player.resume();
     this.ev.onStatus('connecting');
     await this.connect();
     await this.mic.start();
-    // Ask the model to open the lesson.
-    this.sendNote('השיעור מתחיל עכשיו. פתח את השיחה.');
+    // Ask the model to open the lesson with the fixed opening line.
+    this.sendNote(openingNote);
   }
 
   /** Inject an app-side note (time updates etc.). */
