@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#14213d" />
+    <title>חברותא</title>
+  </head>
+  <body>
+    <main id="home">
+      <h1>חברותא</h1>
+      <p id="daf" class="daf">טוען את הדף היומי…</p>
+      <p id="resume" class="resume"></p>
+      <div class="choices">
+        <button data-minutes="20">20 דקות</button>
+        <button data-minutes="40">40 דקות</button>
+        <button data-minutes="60">שעה</button>
+      </div>
+      <p id="model" class="model"></p>
+    </main>
+    <main id="lesson" hidden>
+      <p id="status" class="status"></p>
+      <p id="timer" class="timer"></p>
+      <button id="big" class="big">עצור</button>
+      <div id="log" class="log"></div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

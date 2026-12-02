@@ -1,0 +1,238 @@
+import './style.css';
+import promptTemplate from '../prompt.md?raw';
+import { CONFIG } from './config';
+import { fetchTodayDafRef, fetchDaf, dafToPromptText, type Daf } from './sefaria';
+import { LiveHavruta } from './live';
+
+const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
+
+const homeEl = $('#home');
+const lessonEl = $('#lesson');
+const dafEl = $('#daf');
+const resumeEl = $('#resume');
+const statusEl = $('#status');
+const timerEl = $('#timer');
+const bigBtn = $<HTMLButtonElement>('#big');
+const modelEl = $('#model');
+const logEl = $('#log');
+
+modelEl.textContent = `${CONFIG.model} · ${CONFIG.voice}`;
+
+// ---------- progress (localStorage) ----------
+interface Progress {
+  ref: string;
+  heRef: string;
+  segment: string;
+  date: string;
+}
+const PKEY = 'havruta.progress';
+function loadProgress(): Progress | null {
+  try {
+    return JSON.parse(localStorage.getItem(PKEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+function saveProgress(p: Progress) {
+  try {
+    localStorage.setItem(PKEY, JSON.stringify(p));
+  } catch {
+    /* ignore */
+  }
+}
+
+// ---------- load today's daf ----------
+let dafPromise: Promise<Daf>;
+let todayRef: { ref: string; heRef: string } | null = null;
+
+function loadDaf() {
+  dafPromise = (async () => {
+    todayRef = await fetchTodayDafRef();
+    dafEl.textContent = `הדף היומי: ${todayRef.heRef}`;
+    const p = loadProgress();
+    if (p && p.ref === todayRef.ref) resumeEl.textContent = `בפעם הקודמת עצרנו בקטע ${p.segment}`;
+    return fetchDaf(todayRef.ref, todayRef.heRef);
+  })();
+  dafPromise.catch((e) => {
+    dafEl.textContent = `שגיאה בטעינת הדף: ${e.message}`;
+  });
+}
+loadDaf();
+
+// ---------- prompt ----------
+const PACE: Record<number, string> = {
+  20: 'יש לנו 20 דקות. בחר סוגיה אחת מרכזית ולמד אותה לעומק, לאט ועם הרבה "מה אתה אומר?". אם יש המשך מפעם קודמת, התחל משם. רש"י רק כשהוא באמת נחוץ להבנה.',
+  40: 'יש לנו 40 דקות. כוון לעמוד אחד בערך, או שתי סוגיות, עם רש"י בנקודות החשובות. אם יש המשך מפעם קודמת, התחל משם.',
+  60: 'יש לנו שעה. כוון לדף כולו, שני העמודים, כולל רש"י בנקודות המרכזיות. שמור על קצב: בערך חצי שעה לכל עמוד. אם יש המשך מפעם קודמת, התחל משם.',
+};
+
+function buildPrompt(daf: Daf, minutes: number): string {
+  const p = loadProgress();
+  const resume =
+    p && p.ref === daf.ref
+      ? `## המשך מפעם קודמת\nבפעם הקודמת עצרנו בקטע ${p.segment}. בפתיחה הזכר את זה והצע להמשיך משם.`
+      : '';
+  return promptTemplate
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replaceAll('{{NAME}}', CONFIG.partnerName)
+    .replaceAll('{{MINUTES}}', String(minutes))
+    .replaceAll('{{DAF}}', daf.heRef)
+    .replaceAll('{{PACE}}', PACE[minutes] ?? PACE[40])
+    .replaceAll('{{RESUME}}', resume)
+    .replaceAll('{{TEXT}}', dafToPromptText(daf))
+    .trim();
+}
+
+// ---------- wake lock ----------
+let wakeLock: WakeLockSentinel | null = null;
+async function acquireWakeLock() {
+  try {
+    wakeLock = await navigator.wakeLock?.request('screen');
+  } catch (e) {
+    console.warn('wake lock failed', e);
+  }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && live) void acquireWakeLock();
+});
+
+// ---------- lesson ----------
+let live: LiveHavruta | null = null;
+let tick: number | undefined;
+let endTimer: number | undefined;
+let startedAt = 0;
+let stopping = false;
+let lastSpeaker: 'user' | 'model' | null = null;
+
+function fmt(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+const STATUS_HE: Record<string, string> = {
+  connecting: 'מתחבר…',
+  live: 'בשיחה',
+  reconnecting: 'מתחבר מחדש…',
+  ended: 'השיעור הסתיים',
+  error: 'שגיאה',
+};
+
+async function startLesson(minutes: number) {
+  homeEl.hidden = true;
+  lessonEl.hidden = false;
+  bigBtn.textContent = 'עצור';
+  bigBtn.disabled = true;
+  statusEl.textContent = 'טוען את הדף…';
+  logEl.textContent = '';
+  stopping = false;
+  lastSpeaker = null;
+  void acquireWakeLock();
+
+  let daf: Daf;
+  try {
+    daf = await dafPromise;
+  } catch (e) {
+    statusEl.textContent = `שגיאה בטעינת הדף: ${(e as Error).message}`;
+    showHomeButton();
+    return;
+  }
+
+  live = new LiveHavruta(buildPrompt(daf, minutes), {
+    onStatus: (s, d) => {
+      statusEl.textContent = STATUS_HE[s] + (d && s === 'error' ? `: ${d}` : '');
+      if (s === 'error') endLesson();
+    },
+    onProgress: (segment) => {
+      saveProgress({ ref: daf.ref, heRef: daf.heRef, segment, date: new Date().toISOString() });
+    },
+    onEndRequested: () => void finishAfterSpeech(),
+    onTranscript: (who, text) => {
+      if (who !== lastSpeaker) logEl.textContent += (logEl.textContent ? '\n' : '') + (who === 'user' ? 'אתה: ' : `${CONFIG.partnerName}: `);
+      lastSpeaker = who;
+      logEl.textContent += text;
+      if (logEl.textContent!.length > 4000) logEl.textContent = logEl.textContent!.slice(-3000);
+      logEl.scrollTop = logEl.scrollHeight;
+    },
+  });
+
+  try {
+    await live.start();
+  } catch (e) {
+    statusEl.textContent = `שגיאה: ${(e as Error).message}`;
+    live?.stop();
+    live = null;
+    showHomeButton();
+    return;
+  }
+
+  bigBtn.disabled = false;
+  startedAt = Date.now();
+  const total = minutes * 60;
+  const warnAt = total - CONFIG.warnMinutesBeforeEnd * 60;
+  let warned = false;
+  let ended = false;
+  let lastUpdateMin = 0;
+  tick = window.setInterval(() => {
+    const el = (Date.now() - startedAt) / 1000;
+    timerEl.textContent = `${fmt(el)} / ${minutes}:00`;
+    const elMin = Math.floor(el / 60);
+    if (!warned && el >= warnAt) {
+      warned = true;
+      live?.sendNote(`עדכון זמן: נשארו ${CONFIG.warnMinutesBeforeEnd} דקות. התרע לחבר והתחל לכוון לסיכום.`);
+    } else if (!ended && el >= total) {
+      ended = true;
+      live?.sendNote('עדכון זמן: הזמן נגמר. סכם בקצרה מה למדנו ואיפה עצרנו, תיפרד, וקרא ל-end_session.');
+    } else if (elMin > 0 && elMin % 10 === 0 && elMin !== lastUpdateMin && el < warnAt) {
+      lastUpdateMin = elMin;
+      live?.sendNote(`עדכון זמן: עברו ${elMin} דקות מתוך ${minutes}, נשארו ${minutes - elMin}.`);
+    }
+  }, 1000);
+}
+
+async function finishAfterSpeech() {
+  if (!live) return;
+  await live.drain();
+  endLesson();
+}
+
+function endLesson() {
+  clearInterval(tick);
+  clearTimeout(endTimer);
+  live?.stop();
+  live = null;
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  showHomeButton();
+}
+
+function showHomeButton() {
+  bigBtn.disabled = false;
+  bigBtn.textContent = 'חזרה';
+  bigBtn.dataset.mode = 'home';
+}
+
+bigBtn.addEventListener('click', () => {
+  if (bigBtn.dataset.mode === 'home') {
+    delete bigBtn.dataset.mode;
+    lessonEl.hidden = true;
+    homeEl.hidden = false;
+    const p = loadProgress();
+    if (p && todayRef && p.ref === todayRef.ref) resumeEl.textContent = `בפעם הקודמת עצרנו בקטע ${p.segment}`;
+    return;
+  }
+  if (!live) return;
+  if (!stopping) {
+    // First tap: ask the havruta to wrap up; it calls end_session. Fallback after 20s.
+    stopping = true;
+    bigBtn.textContent = 'עצור מיד';
+    live.sendNote('החבר לחץ על סיום. סכם במשפט אחד איפה עצרנו, תיפרד, וקרא ל-end_session.');
+    endTimer = window.setTimeout(endLesson, 20000);
+  } else {
+    endLesson();
+  }
+});
+
+document.querySelectorAll<HTMLButtonElement>('[data-minutes]').forEach((b) =>
+  b.addEventListener('click', () => void startLesson(Number(b.dataset.minutes))),
+);
