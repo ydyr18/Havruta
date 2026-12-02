@@ -84,8 +84,8 @@ $('#mem-reset').addEventListener('click', () => {
 // ---------- prompt ----------
 const PACE: Record<number, string> = {
   20: 'יש לנו 20 דקות. בחר סוגיה אחת מרכזית ולמד אותה לעומק, עם "מה אתה אומר?" בקושיות (אלא אם החבר מבקש קצב מהיר). אם יש המשך מפעם קודמת, התחל משם. רש"י רק כשהוא באמת נחוץ להבנה.',
-  40: 'יש לנו 40 דקות. כוון לעמוד אחד בערך, או שתי סוגיות, עם רש"י בנקודות החשובות. אם יש המשך מפעם קודמת, התחל משם.',
-  60: 'יש לנו שעה. כוון לדף כולו, שני העמודים, כולל רש"י בנקודות המרכזיות. שמור על קצב: בערך חצי שעה לכל עמוד. אם יש המשך מפעם קודמת, התחל משם.',
+  40: 'יש לנו 40 דקות. כוון לעמוד אחד בערך, או שתי סוגיות, עם רש"י בנקודות החשובות. תוספות רק אם הוא מחדד משהו מרכזי או אם החבר מבקש. אם יש המשך מפעם קודמת, התחל משם.',
+  60: 'יש לנו שעה. כוון לדף כולו, שני העמודים, כולל רש"י בנקודות המרכזיות ותוספות אחד או שניים כשהם מחדדים את הסוגיה. שמור על קצב: בערך חצי שעה לכל עמוד. אם יש המשך מפעם קודמת, התחל משם.',
 };
 
 function buildPrompt(daf: Daf, minutes: number): string {
@@ -102,7 +102,8 @@ function buildPrompt(daf: Daf, minutes: number): string {
     .replaceAll('{{PACE}}', PACE[minutes] ?? PACE[40])
     .replaceAll('{{RESUME}}', resume)
     .replaceAll('{{PROFILE}}', profileToPrompt(loadProfile()))
-    .replaceAll('{{TEXT}}', dafToPromptText(daf))
+    .replaceAll('{{TODAY}}', new Date().toLocaleDateString('he-IL', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))
+    .replaceAll('{{TEXT}}', dafToPromptText(daf, { tosafot: minutes >= 40 }))
     .trim();
 }
 

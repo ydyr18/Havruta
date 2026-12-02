@@ -5,9 +5,12 @@ const BASE = 'https://www.sefaria.org';
 export interface Segment {
   /** e.g. "15a:3" */
   id: string;
+  /** Part of a mishnah (from "מתני׳" until "גמ׳") or of the gemara. */
+  kind: 'mishnah' | 'gemara';
   gemara: string;
   steinsaltz: string;
   rashi: string[];
+  tosafot: string[];
 }
 
 export interface Daf {
@@ -57,47 +60,69 @@ export function stripHtml(s: string): string {
     .trim();
 }
 
-async function fetchAmud(tractate: string, amud: string): Promise<Segment[]> {
+const NIQQUD = /[\u0591-\u05C7]/g;
+
+function commentsAt(arr: unknown[], i: number): string[] {
+  const x = arr[i];
+  return (Array.isArray(x) ? (x as string[]) : x ? [String(x)] : []).map((r) => stripHtml(String(r))).filter(Boolean);
+}
+
+/** Mishnah/gemara state carried across amudim (a mishnah can start on the previous amud). */
+let carryKind: 'mishnah' | 'gemara' = 'gemara';
+
+async function fetchAmud(tractate: string, amud: string, withTosafot: boolean): Promise<Segment[]> {
   const ref = `${tractate} ${amud}`;
-  const [gemara, steinsaltz, rashi] = await Promise.all([
+  const [gemara, steinsaltz, rashi, tosafot] = await Promise.all([
     v3(ref, `hebrew|${CONFIG.sefaria.gemaraVersion}`),
     v3(`Steinsaltz on ${ref}`, 'hebrew'),
     v3(`Rashi on ${ref}`, 'hebrew'),
+    withTosafot ? v3(`Tosafot on ${ref}`, 'hebrew') : Promise.resolve(null),
   ]);
   if (!Array.isArray(gemara) || gemara.length === 0) return [];
   const st = Array.isArray(steinsaltz) ? steinsaltz : [];
   const ra = Array.isArray(rashi) ? rashi : [];
-  return (gemara as string[]).map((g, i) => ({
-    id: `${amud}:${i + 1}`,
-    gemara: stripHtml(String(g ?? '')),
-    steinsaltz: stripHtml(String(st[i] ?? '')),
-    rashi: (Array.isArray(ra[i]) ? (ra[i] as string[]) : ra[i] ? [String(ra[i])] : [])
-      .map((r) => stripHtml(String(r)))
-      .filter(Boolean),
-  }));
+  const to = Array.isArray(tosafot) ? tosafot : [];
+  return (gemara as string[]).map((g, i) => {
+    const text = stripHtml(String(g ?? ''));
+    const plain = text.replace(NIQQUD, '');
+    if (plain.startsWith('מתני')) carryKind = 'mishnah';
+    else if (plain.startsWith('גמ׳') || plain.startsWith("גמ'")) carryKind = 'gemara';
+    return {
+      id: `${amud}:${i + 1}`,
+      kind: carryKind,
+      gemara: text,
+      steinsaltz: stripHtml(String(st[i] ?? '')),
+      rashi: commentsAt(ra, i),
+      tosafot: commentsAt(to, i),
+    };
+  });
 }
 
 /** ref like "Arakhin 15" → both amudim (15a, 15b). */
-export async function fetchDaf(ref: string, heRef: string): Promise<Daf> {
+export async function fetchDaf(ref: string, heRef: string, withTosafot = true): Promise<Daf> {
   const m = ref.match(/^(.*)\s(\d+)$/);
   if (!m) throw new Error(`Unexpected daf ref: ${ref}`);
   const [, tractate, num] = m;
-  const [a, b] = await Promise.all([fetchAmud(tractate, `${num}a`), fetchAmud(tractate, `${num}b`)]);
+  carryKind = 'gemara';
+  // Sequential so the mishnah/gemara state carries from amud a to amud b.
+  const a = await fetchAmud(tractate, `${num}a`, withTosafot);
+  const b = await fetchAmud(tractate, `${num}b`, withTosafot);
   const segments = [...a, ...b];
   if (segments.length === 0) throw new Error(`No text found for ${ref}`);
   return { ref, heRef, segments };
 }
 
 /** Render the daf as compact plain text for the system prompt. */
-export function dafToPromptText(daf: Daf): string {
+export function dafToPromptText(daf: Daf, opts: { tosafot: boolean }): string {
   return daf.segments
     .map((s) => {
       const amud = s.id.includes('a:') ? 'עמוד א' : 'עמוד ב';
       const parts = [
-        `### קטע ${s.id} (${amud})`,
-        `גמרא: ${s.gemara}`,
+        `### קטע ${s.id} (${amud}, ${s.kind === 'mishnah' ? 'משנה' : 'גמרא'})`,
+        `${s.kind === 'mishnah' ? 'משנה' : 'גמרא'}: ${s.gemara}`,
         s.steinsaltz ? `ביאור שטיינזלץ: ${s.steinsaltz}` : '',
         s.rashi.length ? `רש"י: ${s.rashi.join(' | ')}` : '',
+        opts.tosafot && s.tosafot.length ? `תוספות: ${s.tosafot.join(' | ')}` : '',
       ];
       return parts.filter(Boolean).join('\n');
     })

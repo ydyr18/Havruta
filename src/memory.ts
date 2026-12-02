@@ -94,6 +94,9 @@ export function profileToPrompt(p: LearnerProfile): string {
   if (recent.length) {
     lines.push('שיעורים אחרונים:');
     for (const l of recent) lines.push(`- ${l.date.slice(0, 10)}, ${l.daf}, ${l.minutes} דקות: ${l.summary}`);
+    const last = recent[recent.length - 1];
+    const days = Math.floor((Date.now() - new Date(last.date).getTime()) / 86_400_000);
+    if (days >= 2) lines.push(`השיעור האחרון היה לפני ${days} ימים. אפשר להזכיר את זה בעדינות, בלי נזיפה.`);
   }
   return lines.join('\n');
 }

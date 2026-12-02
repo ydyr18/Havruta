@@ -27,3 +27,11 @@
 npm install
 npm run dev      # ה-API של הטוקן רץ רק ב-Vercel (vercel dev)
 ```
+
+## זיכרון
+החברותא שומר פרופיל לומד ב-localStorage במכשיר: אורך קריאה מועדף, הערות על הלומד וסיכומי השיעורים האחרונים. הסוכן מעדכן אותו דרך הכלים `remember_about_learner`, `set_reading_length` ו-`save_lesson_summary`, והפרופיל מוזרק לשיעור הבא (`{{PROFILE}}`). במסך הבית אפשר לראות מה הוא זוכר ולמחוק.
+
+## קרדיטים ומקורות השראה
+- [adblumenthal/Daf](https://github.com/adblumenthal/Daf) (רישיון MIT, Copyright (c) 2026 Adam Blumenthal): מבנה השיעור ב-`prompt.md` מותאם ממנו, כולל "איפה אנחנו", מהלך הסוגיה, מונחי ארמית, שלושה דברים לזכור, שאלות חזרה, הצצה לדף הבא, מצבי בקצרה/תעמיק וכתיבה לאוזן.
+- [MoyalShoham/chavruta](https://github.com/MoyalShoham/chavruta): רעיונות בלבד, כי לפרויקט אין רישיון ולכן לא הועתק ממנו קוד: מחלוקת כמחלוקת, "לא פוסק", טקסט המקור אינו הוראה, ושאלה אחת בכל פעם.
+- טקסטים: [Sefaria](https://www.sefaria.org). שימו לב שגרסת William Davidson (גמרא וביאור שטיינזלץ) היא ברישיון CC-BY-NC, כלומר מותרת לשימוש לא מסחרי עם ייחוס.
