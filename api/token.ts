@@ -2,12 +2,10 @@
 // The real GEMINI_API_KEY (Google AI Studio, free tier) never reaches the browser.
 import { GoogleGenAI } from '@google/genai';
 
-export const config = { runtime: 'nodejs' };
-
 const ALLOWED_MODEL = /^gemini-[\w.-]*(live|native-audio)[\w.-]*$/;
 
-export default async function handler(req: Request): Promise<Response> {
-  if (req.method !== 'POST') return json({ error: 'POST only' }, 405);
+// Web-standard handler (Vercel Node runtime: named HTTP-method export).
+export async function POST(req: Request): Promise<Response> {
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) return json({ error: 'GEMINI_API_KEY is not configured on the server' }, 500);
