@@ -10,7 +10,7 @@
 ## הגדרות
 | מה | איפה |
 |---|---|
-| מודל ברירת מחדל | `src/config.ts` → `DEFAULT_MODEL`, או בלי בנייה מחדש: `?model=gemini-3.8-live` ב-URL (נשמר; `?model=default` מאפס) |
+| מודל ברירת מחדל | `src/config.ts` → `DEFAULT_MODEL` (כרגע `gemini-3.8-live`), או בלי בנייה מחדש: `?model=gemini-2.5-flash-native-audio-preview-12-2025` ב-URL (נשמר; `?model=default` מאפס) |
 | קול | `?voice=Kore` וכו' |
 | שם החברותא, דחיסת הקשר | `src/config.ts` |
 | `GEMINI_API_KEY` | משתנה סביבה ב-Vercel (חובה) |

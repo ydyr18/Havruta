@@ -2,7 +2,9 @@
 // The model can be overridden without a rebuild: add ?model=<name> to the URL
 // (it is remembered in localStorage), or ?model=default to reset.
 
-export const DEFAULT_MODEL = 'gemini-2.5-flash-native-audio-preview-12-2025';
+// 2.5 native-audio Live models are only available to accounts that used them before; new keys use 3.8 Live.
+// To compare: ?model=gemini-2.5-flash-native-audio-preview-12-2025
+export const DEFAULT_MODEL = 'gemini-3.8-live';
 
 export const CONFIG = {
   /** Live API model name. */
